@@ -42,11 +42,9 @@ function ChannelList({ channels, activeId, onSelect }) {
                   onClick={() => onSelect(channel.id)}
                 >
                   <span className="avatar" aria-hidden="true">
-                    {channel.direct_user_id ? initials(channel.name) : '#'}
+                    {channel.direct_user_id ? initials(channel.name) : channel.course_code ? channel.course_code.slice(0, 3) : '#'}
                   </span>
-                  <span className="channel-name">
-                    {channel.direct_user_id ? channel.name : channel.name}
-                  </span>
+                  <span className="channel-name">{channel.name}</span>
                 </button>
               </li>
             ))}
@@ -90,10 +88,12 @@ function MessagesArea({ messages, userName, meId, reportingId, onReport, onSendR
         const imageUrl = message.image_path && `${API_URL}/images/${message.image_path}`;
         return (
           <article key={message.id} className={message.user_id === meId ? 'message mine' : 'message'}>
-            <strong className="author">{userName(message.user_id)}</strong>
-            <time className="time" dateTime={message.created_at}>
-              {new Date(message.created_at).toLocaleString()}
-            </time>
+            <div className="message-meta">
+              <strong className="author">{userName(message.user_id)}</strong>
+              <time className="time" dateTime={message.created_at} title={new Date(message.created_at).toLocaleString()}>
+                {new Date(message.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+              </time>
+            </div>
             {imageUrl && (
               <a href={imageUrl} target="_blank" rel="noreferrer" title="Open full size">
                 <img className="message-image" src={imageUrl} alt={`Image from ${userName(message.user_id)}`} />
@@ -286,7 +286,6 @@ function Chat({ me, onProfileChange, onLogout }) {
     try {
       const savedMessage = await api('/messages', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ channel_id: activeChannel, text, confirm }),
       });
       addMessage(savedMessage);
@@ -410,8 +409,14 @@ function Chat({ me, onProfileChange, onLogout }) {
   return (
     <div className="chat-app">
       <header className="app-header">
-        <h1>SafeChat AI</h1>
-        <span>{me.name}</span>
+        <div className="brand">
+          <h1>SafeChat AI</h1>
+          <span className="security-pill" title="AES-256 encrypted at rest & AI moderated">
+            <span className="status-dot" aria-hidden="true" />
+            Protected
+          </span>
+        </div>
+        <span className="header-user">{me.name}</span>
         {me.role === 'admin' && (
           <button type="button" onClick={() => setShowAdmin((open) => !open)}>
             {showAdmin ? 'Back to chat' : 'Admin dashboard'}

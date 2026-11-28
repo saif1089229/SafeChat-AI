@@ -94,40 +94,42 @@ export default function AdminDashboard({ userName }) {
       {error && <p role="alert">{error}</p>}
       {busy && <p role="status">Loading...</p>}
 
-      <section>
+      <section className="admin-card">
         <h3>Account approvals</h3>
-        {accounts.length === 0 ? <p>No accounts.</p> : (
-          <table>
-            <thead>
-              <tr><th>Student ID</th><th>Name</th><th>Email</th><th>Status</th><th /></tr>
-            </thead>
-            <tbody>
-              {accounts.map((account) => (
-                <tr key={account.id}>
-                  <td>{account.student_id || '-'}</td>
-                  <td>{account.name}</td>
-                  <td>{account.email}</td>
-                  <td>{account.account_status}</td>
-                  <td>
-                    {account.role !== 'admin' && (
-                      <div className="person-actions">
-                        {account.account_status !== 'approved' && (
-                          <button type="button" disabled={busy} onClick={() => run(() => api(`/admin/accounts/${account.id}`, {
-                            method: 'PATCH', body: JSON.stringify({ status: 'approved' }),
-                          }))}>Approve</button>
-                        )}
-                        {account.account_status !== 'rejected' && (
-                          <button type="button" disabled={busy} onClick={() => run(() => api(`/admin/accounts/${account.id}`, {
-                            method: 'PATCH', body: JSON.stringify({ status: 'rejected' }),
-                          }))}>Reject</button>
-                        )}
-                      </div>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        {accounts.length === 0 ? <p className="muted-meta">No accounts.</p> : (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Student ID</th><th>Name</th><th>Email</th><th>Status</th><th /></tr>
+              </thead>
+              <tbody>
+                {accounts.map((account) => (
+                  <tr key={account.id}>
+                    <td>{account.student_id || '-'}</td>
+                    <td>{account.name}</td>
+                    <td>{account.email}</td>
+                    <td><span className={`pill pill-${account.account_status}`}>{account.account_status}</span></td>
+                    <td>
+                      {account.role !== 'admin' && (
+                        <div className="person-actions">
+                          {account.account_status !== 'approved' && (
+                            <button type="button" className="primary-btn" disabled={busy} onClick={() => run(() => api(`/admin/accounts/${account.id}`, {
+                              method: 'PATCH', body: JSON.stringify({ status: 'approved' }),
+                            }))}>Approve</button>
+                          )}
+                          {account.account_status !== 'rejected' && (
+                            <button type="button" disabled={busy} onClick={() => run(() => api(`/admin/accounts/${account.id}`, {
+                              method: 'PATCH', body: JSON.stringify({ status: 'rejected' }),
+                            }))}>Reject</button>
+                          )}
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </section>
 

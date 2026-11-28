@@ -125,26 +125,28 @@ export default function ProfilesAndFriends({ me, onProfileChange, onMessage, onC
 
   return (
     <aside className="profiles-panel" aria-label="Profiles and friends">
-      <h2>My profile</h2>
-      <form onSubmit={saveProfile}>
-        <p>{me.email}{me.student_id ? ` · ID ${me.student_id}` : ''}</p>
-        <label>Name
-          <input value={name} onChange={(event) => setName(event.target.value)} required maxLength={100} />
-        </label>
-        <label>Bio (optional)
-          <textarea value={bio} onChange={(event) => setBio(event.target.value)} maxLength={300} rows={3} />
-        </label>
-        <button disabled={busy || !name.trim()}>Save profile</button>
-      </form>
-      {notice && <p role="status">{notice}</p>}
-      {error && <p role="alert">{error}</p>}
-      {busy && <p role="status">Loading...</p>}
+      <section className="panel-card">
+        <h2>My profile</h2>
+        <form onSubmit={saveProfile}>
+          <p className="muted-meta">{me.email}{me.student_id ? ` · ID ${me.student_id}` : ''}</p>
+          <label>Name
+            <input value={name} onChange={(event) => setName(event.target.value)} required maxLength={100} />
+          </label>
+          <label>Bio (optional)
+            <textarea value={bio} onChange={(event) => setBio(event.target.value)} maxLength={300} rows={3} />
+          </label>
+          <button className="primary-btn" disabled={busy || !name.trim()}>Save profile</button>
+        </form>
+      </section>
+      {notice && <p className="panel-notice" role="status">{notice}</p>}
+      {error && <p className="panel-error" role="alert">{error}</p>}
+      {busy && <p className="muted-meta" role="status">Loading...</p>}
 
-      <h2>Two-factor authentication</h2>
-      <div className="security-box">
+      <section className="panel-card">
+        <h2>Two-factor authentication</h2>
         {me.totp_enabled ? (
           <>
-            <p>Status: <strong>Enabled</strong></p>
+            <p>Status: <span className="pill pill-ok">Enabled</span></p>
             {!disableOpen ? (
               <button type="button" disabled={busy} onClick={() => setDisableOpen(true)}>Disable 2FA</button>
             ) : (
@@ -156,7 +158,7 @@ export default function ProfilesAndFriends({ me, onProfileChange, onMessage, onC
                   <input type="text" inputMode="numeric" value={disableCode} onChange={(e) => setDisableCode(e.target.value)} required maxLength={12} />
                 </label>
                 <div className="person-actions">
-                  <button disabled={busy}>Confirm disable</button>
+                  <button className="primary-btn" disabled={busy}>Confirm disable</button>
                   <button type="button" onClick={() => setDisableOpen(false)}>Cancel</button>
                 </div>
               </form>
@@ -164,84 +166,97 @@ export default function ProfilesAndFriends({ me, onProfileChange, onMessage, onC
           </>
         ) : totpSetup ? (
           <form onSubmit={enable2fa}>
-            <p>Add this key to Google Authenticator or Authy:</p>
+            <p className="muted-meta">Add this key to Google Authenticator or Authy:</p>
             <code className="secret-code">{totpSetup.secret}</code>
             <label>Enter 6-digit code
               <input type="text" inputMode="numeric" value={totpCode} onChange={(e) => setTotpCode(e.target.value)} required maxLength={12} />
             </label>
             <div className="person-actions">
-              <button disabled={busy || !totpCode.trim()}>Enable 2FA</button>
+              <button className="primary-btn" disabled={busy || !totpCode.trim()}>Enable 2FA</button>
               <button type="button" onClick={() => setTotpSetup(null)}>Cancel</button>
             </div>
           </form>
         ) : (
           <>
-            <p>Status: <strong>Off</strong></p>
+            <p>Status: <span className="pill">Off</span></p>
             <button type="button" disabled={busy} onClick={start2fa}>Set up 2FA</button>
           </>
         )}
-      </div>
+      </section>
 
-      <button type="button" disabled={busy} onClick={() => run(refresh)}>Refresh friends</button>
-
-      <h2>My courses</h2>
-      {courses.length === 0 ? <p>No courses available.</p> : (
-        <ul className="course-list">
-          {courses.map((course) => (
-            <li key={course.id} className="friend">
-              <span><strong>{course.code}</strong> {course.title}</span>
-              <button type="button" disabled={busy} onClick={() => toggleCourse(course)}>
-                {course.enrolled ? 'Leave' : 'Join chat'}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-
-      <h2>Friend requests</h2>
-      {incoming.length === 0 && <p>No incoming requests.</p>}
-      {incoming.map((request) => (
-        <div className="person" key={request.id}>
-          <strong>{userName(request.sender_id)}</strong>
-          <div className="person-actions">
-            <button disabled={busy} onClick={() => respond(`/friend-requests/${request.id}/accept`, 'POST')}>Accept</button>
-            <button disabled={busy} onClick={() => respond(`/friend-requests/${request.id}`, 'DELETE')}>Decline</button>
-          </div>
+      <section className="panel-card">
+        <div className="section-head">
+          <h2>My courses</h2>
         </div>
-      ))}
+        {courses.length === 0 ? <p className="muted-meta">No courses available.</p> : (
+          <ul className="clean-list">
+            {courses.map((course) => (
+              <li key={course.id} className="friend">
+                <span><strong>{course.code}</strong> {course.title}</span>
+                <button type="button" disabled={busy} onClick={() => toggleCourse(course)}>
+                  {course.enrolled ? 'Leave' : 'Join chat'}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
-      <h2>Friends</h2>
-      {friends.length === 0 ? <p>No friends yet.</p> : (
-        <ul>
-          {friends.map((friend) => (
-            <li key={friend.id} className="friend">
-              {friend.name}
-              <button type="button" onClick={() => onMessage(friend.id)}>Message</button>
-            </li>
-          ))}
-        </ul>
-      )}
+      <section className="panel-card">
+        <div className="section-head">
+          <h2>Friends</h2>
+          <button type="button" className="subtle-btn" disabled={busy} onClick={() => run(refresh)}>Refresh</button>
+        </div>
 
-      <h2>People</h2>
-      {users.filter((user) => user.id !== me.id).map((user) => {
-        const isFriend = friends.some((friend) => friend.id === user.id);
-        const pending = requests.find((request) => request.sender_id === user.id || request.recipient_id === user.id);
-        return (
-          <div className="person" key={user.id}>
-            <strong>{user.name}</strong>
-            <p>{user.email}</p>
-            {user.bio && <p>{user.bio}</p>}
-            {isFriend ? <span>Friend</span> : pending ? (
-              <span>{pending.sender_id === me.id ? 'Request sent' : 'Incoming request'}</span>
-            ) : (
-              <button disabled={busy} onClick={() => run(async () => {
-                await api('/friend-requests', { method: 'POST', body: JSON.stringify({ recipient_id: user.id }) });
-                await refresh();
-              })}>Add friend</button>
-            )}
+        {incoming.length > 0 && (
+          <div className="sub-group">
+            <h3>Incoming requests</h3>
+            {incoming.map((request) => (
+              <div className="person" key={request.id}>
+                <strong>{userName(request.sender_id)}</strong>
+                <div className="person-actions">
+                  <button className="primary-btn" disabled={busy} onClick={() => respond(`/friend-requests/${request.id}/accept`, 'POST')}>Accept</button>
+                  <button disabled={busy} onClick={() => respond(`/friend-requests/${request.id}`, 'DELETE')}>Decline</button>
+                </div>
+              </div>
+            ))}
           </div>
-        );
-      })}
+        )}
+
+        {friends.length === 0 ? <p className="muted-meta">No friends yet.</p> : (
+          <ul className="clean-list">
+            {friends.map((friend) => (
+              <li key={friend.id} className="friend">
+                <span>{friend.name}</span>
+                <button type="button" onClick={() => onMessage(friend.id)}>Message</button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="panel-card">
+        <h2>People</h2>
+        {users.filter((user) => user.id !== me.id).map((user) => {
+          const isFriend = friends.some((friend) => friend.id === user.id);
+          const pending = requests.find((request) => request.sender_id === user.id || request.recipient_id === user.id);
+          return (
+            <div className="person" key={user.id}>
+              <strong>{user.name}</strong>
+              <p className="muted-meta">{user.email}</p>
+              {user.bio && <p>{user.bio}</p>}
+              {isFriend ? <span className="pill pill-ok">Friend</span> : pending ? (
+                <span className="pill">{pending.sender_id === me.id ? 'Request sent' : 'Incoming request'}</span>
+              ) : (
+                <button disabled={busy} onClick={() => run(async () => {
+                  await api('/friend-requests', { method: 'POST', body: JSON.stringify({ recipient_id: user.id }) });
+                  await refresh();
+                })}>Add friend</button>
+              )}
+            </div>
+          );
+        })}
+      </section>
     </aside>
   );
 }

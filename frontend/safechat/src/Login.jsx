@@ -75,7 +75,14 @@ export default function Login({ onLogin }) {
 
   return (
     <main className="login-page">
-      <h1>SafeChat AI</h1>
+      <div className="login-brand">
+        <span className="security-pill">
+          <span className="status-dot" aria-hidden="true" />
+          Encrypted &amp; AI-Moderated
+        </span>
+        <h1>SafeChat AI</h1>
+        <p className="login-subtitle">University communication with real-time safety checks.</p>
+      </div>
       <form onSubmit={submit}>
         <div className="auth-tabs" role="tablist">
           <button
