@@ -3,3 +3,4 @@ __pycache__/
 backend/.venv/
 backend/safechat/uploads/
 postgres/
+ml/data/
