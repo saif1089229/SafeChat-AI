@@ -2,3 +2,6 @@ fastapi[standard]
 sqlmodel
 psycopg[binary]
 httpx
+cryptography
+scikit-learn
+joblib

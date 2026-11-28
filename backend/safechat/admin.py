@@ -12,6 +12,7 @@ from accounts import Message, User
 from database import get_session
 from moderation import ModerationEvent, Policy
 from profiles import current_user
+from security import compute_audit_hash, decrypt_text
 
 router = APIRouter(prefix='/admin')
 
@@ -39,11 +40,27 @@ class AuditEntry(SQLModel, table=True):
     action: str
     details: str
     created_at: datetime = SQLField(default_factory=now, sa_column=Column(DateTime(timezone=True), nullable=False))
+    prev_hash: str | None = None
+    entry_hash: str | None = None
 
 
 class StatusUpdate(BaseModel):
     model_config = ConfigDict(extra='forbid')
     status: Literal['open', 'reviewed']
+
+
+class AccountStatusUpdate(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    status: Literal['approved', 'rejected']
+
+
+class AccountView(BaseModel):
+    id: int
+    name: str
+    email: str | None
+    student_id: str | None
+    role: str
+    account_status: str
 
 
 class PolicyUpdate(BaseModel):
@@ -85,7 +102,14 @@ def require_admin(user: User = Depends(current_user)):
 
 
 def record(session, admin, action, details):
-    session.add(AuditEntry(admin_id=admin.id, action=action, details=details))
+    latest = session.exec(select(AuditEntry).order_by(AuditEntry.id.desc())).first()
+    prev_hash = latest.entry_hash if (latest and latest.entry_hash) else 'GENESIS'
+    created = now()
+    entry_hash = compute_audit_hash(prev_hash, admin.id, action, details, created)
+    session.add(AuditEntry(
+        admin_id=admin.id, action=action, details=details,
+        created_at=created, prev_hash=prev_hash, entry_hash=entry_hash,
+    ))
 
 
 @router.get('/events', response_model=list[ModerationEvent])
@@ -123,7 +147,8 @@ def review_event(event_id: int, data: StatusUpdate, admin: User = Depends(requir
 def get_reports(admin: User = Depends(require_admin), session: Session = Depends(get_session)):
     rows = session.exec(select(Report, Message).join(Message, Message.id == Report.message_id)
                         .order_by(Report.id.desc())).all()
-    return [ReportView(**report.model_dump(), message_user_id=message.user_id, message_text=message.text,
+    return [ReportView(**report.model_dump(), message_user_id=message.user_id,
+                       message_text=decrypt_text(message.text),
                        image_path=message.image_path) for report, message in rows]
 
 
@@ -167,6 +192,43 @@ def get_risk(admin: User = Depends(require_admin), session: Session = Depends(ge
                      blocks=decisions[(user.id, 'block')], reports=reports[user.id]) for user in users]
 
 
+@router.get('/accounts', response_model=list[AccountView])
+def get_accounts(admin: User = Depends(require_admin), session: Session = Depends(get_session)):
+    return session.exec(select(User).where(User.email.is_not(None)).order_by(User.id.desc())).all()
+
+
+@router.patch('/accounts/{user_id}', response_model=AccountView)
+def update_account_status(user_id: int, data: AccountStatusUpdate, admin: User = Depends(require_admin),
+                          session: Session = Depends(get_session)):
+    target = session.get(User, user_id)
+    if target is None:
+        raise HTTPException(status_code=404, detail='Account not found.')
+    if target.id == admin.id:
+        raise HTTPException(status_code=400, detail='You cannot change your own approval status.')
+    target.account_status = data.status
+    session.add(target)
+    record(session, admin, 'account approval', f'User {target.id} ({target.student_id or target.email}) marked {data.status}')
+    session.commit()
+    session.refresh(target)
+    return target
+
+
 @router.get('/audit', response_model=list[AuditEntry])
 def get_audit(admin: User = Depends(require_admin), session: Session = Depends(get_session)):
     return session.exec(select(AuditEntry).order_by(AuditEntry.id.desc())).all()
+
+
+@router.get('/audit/verify')
+def verify_audit(admin: User = Depends(require_admin), session: Session = Depends(get_session)):
+    entries = session.exec(select(AuditEntry).order_by(AuditEntry.id.asc())).all()
+    expected_prev = 'GENESIS'
+    checked = 0
+    for entry in entries:
+        if entry.entry_hash is None:
+            continue
+        checked += 1
+        expected_hash = compute_audit_hash(expected_prev, entry.admin_id, entry.action, entry.details, entry.created_at)
+        if entry.prev_hash != expected_prev or entry.entry_hash != expected_hash:
+            return {'valid': False, 'checked': checked, 'total': len(entries), 'broken_at_id': entry.id}
+        expected_prev = entry.entry_hash
+    return {'valid': True, 'checked': checked, 'total': len(entries)}

@@ -33,6 +33,22 @@ class Block(SQLModel, table=True):
     blocked_id: int = Field(primary_key=True)
 
 
+class Course(SQLModel, table=True):
+    __tablename__ = 'Courses'
+
+    id: int | None = Field(default=None, primary_key=True)
+    code: str
+    title: str
+    channel_id: int
+
+
+class CourseEnrollment(SQLModel, table=True):
+    __tablename__ = 'CourseEnrollments'
+
+    user_id: int = Field(primary_key=True)
+    course_id: int = Field(primary_key=True)
+
+
 class UserInput(BaseModel):
     model_config = ConfigDict(extra='forbid')
     user_id: int
@@ -42,6 +58,15 @@ class ChannelResponse(BaseModel):
     id: int
     name: str
     direct_user_id: int | None = None
+    course_code: str | None = None
+
+
+class CourseResponse(BaseModel):
+    id: int
+    code: str
+    title: str
+    channel_id: int
+    enrolled: bool
 
 
 def other_user_id(chat, user_id):
@@ -56,9 +81,14 @@ def is_blocked(user_id, other_id, session):
 
 
 def check_channel(channel_id, user, session, sending=False):
-    """Stop users from reading or sending in a direct chat that is not theirs."""
+    """Stop users from reading or sending in a direct chat or unenrolled course chat."""
     if session.get(Channel, channel_id) is None:
         raise HTTPException(status_code=404, detail='Channel not found.')
+    course = session.exec(select(Course).where(Course.channel_id == channel_id)).first()
+    if course is not None and user.role != 'admin':
+        enrolled = session.get(CourseEnrollment, (user.id, course.id))
+        if enrolled is None:
+            raise HTTPException(status_code=403, detail='Enroll in this course to access its group chat.')
     chat = session.get(DirectChat, channel_id)
     if chat is None:
         return
@@ -77,13 +107,54 @@ def direct_channel(chat, user_id, session):
 def get_channels(user: User = Depends(current_user), session: Session = Depends(get_session)):
     public = session.exec(select(Channel).where(
         Channel.id.not_in(select(DirectChat.channel_id)),
+        Channel.id.not_in(select(Course.channel_id)),
     ).order_by(Channel.id)).all()
+    courses = session.exec(
+        select(Course)
+        .join(CourseEnrollment, CourseEnrollment.course_id == Course.id)
+        .where(CourseEnrollment.user_id == user.id)
+        .order_by(Course.code)
+    ).all()
     chats = session.exec(select(DirectChat).where(
         or_(DirectChat.user_one_id == user.id, DirectChat.user_two_id == user.id),
     ).order_by(DirectChat.channel_id)).all()
-    return [ChannelResponse(id=channel.id, name=channel.name) for channel in public] + [
-        direct_channel(chat, user.id, session) for chat in chats
+    return (
+        [ChannelResponse(id=channel.id, name=channel.name) for channel in public]
+        + [ChannelResponse(id=c.channel_id, name=f'{c.code} - {c.title}', course_code=c.code) for c in courses]
+        + [direct_channel(chat, user.id, session) for chat in chats]
+    )
+
+
+@router.get('/courses', response_model=list[CourseResponse])
+def get_courses(user: User = Depends(current_user), session: Session = Depends(get_session)):
+    courses = session.exec(select(Course).order_by(Course.code)).all()
+    enrolled_ids = set(session.exec(
+        select(CourseEnrollment.course_id).where(CourseEnrollment.user_id == user.id)
+    ).all())
+    return [
+        CourseResponse(id=c.id, code=c.code, title=c.title, channel_id=c.channel_id, enrolled=c.id in enrolled_ids)
+        for c in courses
     ]
+
+
+@router.post('/courses/{course_id}/enroll', response_model=ChannelResponse, status_code=201)
+def enroll_course(course_id: int, user: User = Depends(current_user), session: Session = Depends(get_session)):
+    course = session.get(Course, course_id)
+    if course is None:
+        raise HTTPException(status_code=404, detail='Course not found.')
+    if session.get(CourseEnrollment, (user.id, course.id)) is None:
+        session.add(CourseEnrollment(user_id=user.id, course_id=course.id))
+        session.commit()
+    return ChannelResponse(id=course.channel_id, name=f'{course.code} - {course.title}', course_code=course.code)
+
+
+@router.delete('/courses/{course_id}/enroll', status_code=204)
+def unenroll_course(course_id: int, user: User = Depends(current_user), session: Session = Depends(get_session)):
+    enrollment = session.get(CourseEnrollment, (user.id, course_id))
+    if enrollment is None:
+        raise HTTPException(status_code=404, detail='You are not enrolled in this course.')
+    session.delete(enrollment)
+    session.commit()
 
 
 @router.post('/direct-messages', response_model=ChannelResponse)

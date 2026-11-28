@@ -10,12 +10,16 @@ from sqlmodel import Field, SQLModel
 class User(SQLModel, table=True):
     __tablename__ = 'Users'
 
-    id: int = Field(primary_key=True)
+    id: int | None = Field(default=None, primary_key=True)
     name: str
     email: str | None = None
     bio: str = ''
     password_hash: str | None = None
     role: str = 'student'
+    student_id: str | None = None
+    account_status: str = 'approved'
+    totp_secret: str | None = None
+    totp_enabled: bool = False
 
 
 class Message(SQLModel, table=True):
