@@ -2,20 +2,71 @@ import { useState } from 'react';
 import { api } from './api';
 
 export default function Login({ onLogin }) {
+  const [mode, setMode] = useState('login');
+  const [name, setName] = useState('');
+  const [studentId, setStudentId] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [totpCode, setTotpCode] = useState('');
+  const [needsTotp, setNeedsTotp] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  function switchMode(next) {
+    setMode(next);
+    setError('');
+    setNotice('');
+    setNeedsTotp(false);
+    setTotpCode('');
+    setPassword('');
+    setConfirmPassword('');
+  }
 
   async function submit(event) {
     event.preventDefault();
-    setBusy(true);
     setError('');
+    setNotice('');
+
+    if (mode === 'register') {
+      if (password !== confirmPassword) {
+        setError('Passwords do not match.');
+        return;
+      }
+      setBusy(true);
+      try {
+        const user = await api('/register', {
+          method: 'POST',
+          body: JSON.stringify({ name, student_id: studentId, email, password }),
+        });
+        setPassword('');
+        setConfirmPassword('');
+        if (user.account_status === 'approved') {
+          onLogin(user);
+        } else {
+          setMode('login');
+          setNotice('Account created. An admin must approve your student ID before you can sign in.');
+        }
+      } catch (err) {
+        setError(err.message);
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+
+    setBusy(true);
     try {
-      const user = await api('/login', { method: 'POST', body: JSON.stringify({ email, password }) });
+      const payload = needsTotp ? { email, password, totp_code: totpCode } : { email, password };
+      const user = await api('/login', { method: 'POST', body: JSON.stringify(payload) });
       setPassword('');
+      setTotpCode('');
       onLogin(user);
     } catch (err) {
+      if (err.message === 'Two-factor authentication code required.') {
+        setNeedsTotp(true);
+      }
       setError(err.message);
     } finally {
       setBusy(false);
@@ -26,15 +77,106 @@ export default function Login({ onLogin }) {
     <main className="login-page">
       <h1>SafeChat AI</h1>
       <form onSubmit={submit}>
-        <h2>Sign in</h2>
+        <div className="auth-tabs" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'login'}
+            className={mode === 'login' ? 'auth-tab active' : 'auth-tab'}
+            onClick={() => switchMode('login')}
+          >
+            Sign in
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'register'}
+            className={mode === 'register' ? 'auth-tab active' : 'auth-tab'}
+            onClick={() => switchMode('register')}
+          >
+            Register
+          </button>
+        </div>
+
+        <h2>{mode === 'login' ? 'Sign in' : 'Create account'}</h2>
+
+        {mode === 'register' && (
+          <>
+            <label>Full name
+              <input value={name} onChange={(event) => setName(event.target.value)} required maxLength={100} />
+            </label>
+            <label>Student ID (7 digits)
+              <input
+                inputMode="numeric"
+                placeholder="e.g. 1089229"
+                value={studentId}
+                onChange={(event) => setStudentId(event.target.value)}
+                required
+                maxLength={12}
+              />
+            </label>
+          </>
+        )}
+
         <label>University email
-          <input type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} required />
+          <input
+            type="email"
+            autoComplete="username"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            required
+          />
         </label>
+
         <label>Password
-          <input type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required />
+          <input
+            type="password"
+            autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            required
+          />
         </label>
+
+        {mode === 'register' && (
+          <>
+            <p className="field-hint">
+              Use at least 12 characters with uppercase, lowercase, a number, and a symbol.
+            </p>
+            <label>Confirm password
+              <input
+                type="password"
+                autoComplete="new-password"
+                value={confirmPassword}
+                onChange={(event) => setConfirmPassword(event.target.value)}
+                required
+              />
+            </label>
+          </>
+        )}
+
+        {mode === 'login' && needsTotp && (
+          <label>Authenticator code (6 digits)
+            <input
+              type="text"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={12}
+              value={totpCode}
+              onChange={(event) => setTotpCode(event.target.value)}
+              required
+              autoFocus
+            />
+          </label>
+        )}
+
+        {notice && <p role="status">{notice}</p>}
         {error && <p role="alert">{error}</p>}
-        <button disabled={busy}>{busy ? 'Signing in...' : 'Sign in'}</button>
+        <button disabled={busy}>
+          {busy
+            ? (mode === 'login' ? 'Signing in...' : 'Creating account...')
+            : (mode === 'login' ? 'Sign in' : 'Create account')}
+        </button>
       </form>
     </main>
   );

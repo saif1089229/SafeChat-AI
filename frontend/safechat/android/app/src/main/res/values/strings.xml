@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">SafeChat AI</string>
+    <string name="title_activity_main">SafeChat AI</string>
+    <string name="package_name">ae.ac.adu.safechat</string>
+    <string name="custom_url_scheme">ae.ac.adu.safechat</string>
+</resources>

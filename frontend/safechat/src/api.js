@@ -10,7 +10,13 @@ export async function api(path, options = {}) {
   });
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
-    const error = new Error(typeof body.detail === 'string' ? body.detail : 'Request failed. Please try again.');
+    let message = 'Request failed. Please try again.';
+    if (typeof body.detail === 'string') {
+      message = body.detail;
+    } else if (Array.isArray(body.detail) && typeof body.detail[0]?.msg === 'string') {
+      message = body.detail[0].msg.replace(/^Value error,\s*/i, '');
+    }
+    const error = new Error(message);
     error.status = response.status;
     throw error;
   }

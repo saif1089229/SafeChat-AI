@@ -30,6 +30,7 @@ button:hover {
   display: flex;
   flex-direction: column;
   height: 100vh;
+  height: 100dvh;
 }
 
 .app-header {
@@ -87,17 +88,64 @@ button:hover {
   padding: 0;
 }
 
+.channel-search {
+  width: 100%;
+  padding: 8px 10px;
+  margin-bottom: 14px;
+  border: 1px solid #374151;
+  border-radius: 6px;
+  background: #1f2937;
+  color: #f9fafb;
+  font: inherit;
+  font-size: 14px;
+}
+
+.channel-search::placeholder {
+  color: #9ca3af;
+}
+
+.empty-list {
+  color: #9ca3af;
+  font-size: 14px;
+}
+
 .channel {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 10px;
   width: 100%;
   text-align: left;
   background: transparent;
   border: none;
   color: #e5e7eb;
   padding: 8px 10px;
-  border-radius: 6px;
+  border-radius: 8px;
   cursor: pointer;
   font-size: 15px;
+}
+
+.avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: #374151;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.channel.active .avatar {
+  background: rgba(255, 255, 255, .25);
+}
+
+.channel-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .channel:hover {
@@ -422,12 +470,111 @@ button:disabled {
   background: #4338ca;
 }
 
+.auth-tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.login-page .auth-tab {
+  flex: 1;
+  background: #f3f4f6;
+  color: #374151;
+  border: 1px solid #d1d5db;
+  font-weight: 500;
+}
+
+.login-page .auth-tab:hover {
+  background: #e5e7eb;
+}
+
+.login-page .auth-tab.active {
+  background: #4f46e5;
+  color: #fff;
+  border-color: #4f46e5;
+}
+
+.field-hint {
+  margin: -6px 0 12px;
+  font-size: 12px;
+  color: #6b7280;
+}
+
+.security-box {
+  padding: 12px;
+  margin-bottom: 16px;
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+}
+
+.security-box p {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+
+.secret-code {
+  display: block;
+  padding: 8px;
+  margin-bottom: 10px;
+  background: #f3f4f6;
+  border-radius: 4px;
+  font-size: 13px;
+  word-break: break-all;
+}
+
+.audit-ok {
+  color: #166534;
+  font-size: 14px;
+}
+
+.audit-fail {
+  color: #991b1b;
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.chat-title-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.mobile-back, .mobile-nav {
+  display: none;
+}
+
 @media (max-width: 800px) {
-  .chat-app { height: auto; min-height: 100vh; }
-  .chat-body { flex-wrap: wrap; overflow: visible; }
-  .channel-list { width: 100%; }
-  .chat-main { flex-basis: 100%; min-height: 400px; }
-  .messages { max-height: 60vh; }
+  .app-header { padding: calc(10px + env(safe-area-inset-top)) 14px 10px; }
+  .app-header h1 { font-size: 18px; }
+  .app-header > span, .app-header > button:not(:last-child) { display: none; }
+  .chat-body { flex: 1; min-height: 0; }
+  .channel-list, .chat-main, .profiles-panel { width: 100%; height: 100%; border-left: none; }
+  .chat-body.mobile-chats .chat-main,
+  .chat-body.mobile-chats .profiles-panel { display: none; }
+  .chat-body.mobile-chat .channel-list,
+  .chat-body.mobile-chat .profiles-panel { display: none; }
+  .chat-body.mobile-profile .channel-list,
+  .chat-body.mobile-profile .chat-main { display: none; }
+  .mobile-back { display: inline-block; }
   .message { max-width: 85%; }
-  .profiles-panel { width: 100%; }
+  .mobile-nav {
+    display: flex;
+    border-top: 1px solid #e5e7eb;
+    background: #fff;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .mobile-nav button {
+    flex: 1;
+    border: none;
+    border-radius: 0;
+    padding: 12px 8px;
+    font-weight: 500;
+    color: #4b5563;
+  }
+  .mobile-nav button.active {
+    color: #4f46e5;
+    border-top: 2px solid #4f46e5;
+    font-weight: 600;
+  }
 }

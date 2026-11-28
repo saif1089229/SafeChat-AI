@@ -1,33 +1,41 @@
 import { useEffect, useState } from 'react';
 import { api } from './api';
 
-export default function ProfilesAndFriends({ me, onProfileChange, onMessage }) {
+export default function ProfilesAndFriends({ me, onProfileChange, onMessage, onChannelsChange }) {
   const [name, setName] = useState(me.name);
   const [bio, setBio] = useState(me.bio);
   const [users, setUsers] = useState([]);
   const [friends, setFriends] = useState([]);
   const [requests, setRequests] = useState([]);
+  const [courses, setCourses] = useState([]);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [totpSetup, setTotpSetup] = useState(null);
+  const [totpCode, setTotpCode] = useState('');
+  const [disableOpen, setDisableOpen] = useState(false);
+  const [disablePassword, setDisablePassword] = useState('');
+  const [disableCode, setDisableCode] = useState('');
 
   async function refresh() {
-    const [people, accepted, pending] = await Promise.all([
-      api('/users'), api('/friends'), api('/friend-requests'),
+    const [people, accepted, pending, courseList] = await Promise.all([
+      api('/users'), api('/friends'), api('/friend-requests'), api('/courses'),
     ]);
     setUsers(people);
     setFriends(accepted);
     setRequests(pending);
+    setCourses(courseList);
   }
 
   useEffect(() => {
     let active = true;
-    Promise.all([api('/users'), api('/friends'), api('/friend-requests')])
-      .then(([people, accepted, pending]) => {
+    Promise.all([api('/users'), api('/friends'), api('/friend-requests'), api('/courses')])
+      .then(([people, accepted, pending, courseList]) => {
         if (active) {
           setUsers(people);
           setFriends(accepted);
           setRequests(pending);
+          setCourses(courseList);
         }
       })
       .catch(() => { if (active) setError('Could not load profiles and friends. Try Refresh.'); })
@@ -67,6 +75,51 @@ export default function ProfilesAndFriends({ me, onProfileChange, onMessage }) {
     });
   }
 
+  async function start2fa() {
+    await run(async () => {
+      const data = await api('/2fa/setup', { method: 'POST' });
+      setTotpSetup(data);
+      setTotpCode('');
+    });
+  }
+
+  async function enable2fa(event) {
+    event.preventDefault();
+    await run(async () => {
+      const updated = await api('/2fa/enable', {
+        method: 'POST',
+        body: JSON.stringify({ code: totpCode }),
+      });
+      onProfileChange(updated);
+      setTotpSetup(null);
+      setTotpCode('');
+      setNotice('Two-factor authentication enabled.');
+    });
+  }
+
+  async function toggleCourse(course) {
+    await run(async () => {
+      await api(`/courses/${course.id}/enroll`, { method: course.enrolled ? 'DELETE' : 'POST' });
+      await refresh();
+      if (onChannelsChange) onChannelsChange();
+    });
+  }
+
+  async function disable2fa(event) {
+    event.preventDefault();
+    await run(async () => {
+      const updated = await api('/2fa/disable', {
+        method: 'POST',
+        body: JSON.stringify({ password: disablePassword, code: disableCode }),
+      });
+      onProfileChange(updated);
+      setDisableOpen(false);
+      setDisablePassword('');
+      setDisableCode('');
+      setNotice('Two-factor authentication disabled.');
+    });
+  }
+
   const incoming = requests.filter((request) => request.recipient_id === me.id);
   const userName = (id) => users.find((user) => user.id === id)?.name || `User ${id}`;
 
@@ -74,7 +127,7 @@ export default function ProfilesAndFriends({ me, onProfileChange, onMessage }) {
     <aside className="profiles-panel" aria-label="Profiles and friends">
       <h2>My profile</h2>
       <form onSubmit={saveProfile}>
-        <p>{me.email}</p>
+        <p>{me.email}{me.student_id ? ` · ID ${me.student_id}` : ''}</p>
         <label>Name
           <input value={name} onChange={(event) => setName(event.target.value)} required maxLength={100} />
         </label>
@@ -86,7 +139,64 @@ export default function ProfilesAndFriends({ me, onProfileChange, onMessage }) {
       {notice && <p role="status">{notice}</p>}
       {error && <p role="alert">{error}</p>}
       {busy && <p role="status">Loading...</p>}
+
+      <h2>Two-factor authentication</h2>
+      <div className="security-box">
+        {me.totp_enabled ? (
+          <>
+            <p>Status: <strong>Enabled</strong></p>
+            {!disableOpen ? (
+              <button type="button" disabled={busy} onClick={() => setDisableOpen(true)}>Disable 2FA</button>
+            ) : (
+              <form onSubmit={disable2fa}>
+                <label>Current password
+                  <input type="password" value={disablePassword} onChange={(e) => setDisablePassword(e.target.value)} required />
+                </label>
+                <label>Authenticator code
+                  <input type="text" inputMode="numeric" value={disableCode} onChange={(e) => setDisableCode(e.target.value)} required maxLength={12} />
+                </label>
+                <div className="person-actions">
+                  <button disabled={busy}>Confirm disable</button>
+                  <button type="button" onClick={() => setDisableOpen(false)}>Cancel</button>
+                </div>
+              </form>
+            )}
+          </>
+        ) : totpSetup ? (
+          <form onSubmit={enable2fa}>
+            <p>Add this key to Google Authenticator or Authy:</p>
+            <code className="secret-code">{totpSetup.secret}</code>
+            <label>Enter 6-digit code
+              <input type="text" inputMode="numeric" value={totpCode} onChange={(e) => setTotpCode(e.target.value)} required maxLength={12} />
+            </label>
+            <div className="person-actions">
+              <button disabled={busy || !totpCode.trim()}>Enable 2FA</button>
+              <button type="button" onClick={() => setTotpSetup(null)}>Cancel</button>
+            </div>
+          </form>
+        ) : (
+          <>
+            <p>Status: <strong>Off</strong></p>
+            <button type="button" disabled={busy} onClick={start2fa}>Set up 2FA</button>
+          </>
+        )}
+      </div>
+
       <button type="button" disabled={busy} onClick={() => run(refresh)}>Refresh friends</button>
+
+      <h2>My courses</h2>
+      {courses.length === 0 ? <p>No courses available.</p> : (
+        <ul className="course-list">
+          {courses.map((course) => (
+            <li key={course.id} className="friend">
+              <span><strong>{course.code}</strong> {course.title}</span>
+              <button type="button" disabled={busy} onClick={() => toggleCourse(course)}>
+                {course.enrolled ? 'Leave' : 'Join chat'}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
 
       <h2>Friend requests</h2>
       {incoming.length === 0 && <p>No incoming requests.</p>}

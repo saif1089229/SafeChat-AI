@@ -1,0 +1,9 @@
+{
+  "appId": "ae.ac.adu.safechat",
+  "appName": "SafeChat AI",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "http",
+    "cleartext": true
+  }
+}

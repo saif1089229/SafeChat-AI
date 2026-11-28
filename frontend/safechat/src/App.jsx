@@ -5,13 +5,31 @@ import { API_URL, api } from './api';
 import Login from './Login';
 import ProfilesAndFriends from './ProfilesAndFriends';
 
+function initials(name) {
+  return (name || '?').trim().split(/\s+/).slice(0, 2).map((p) => p[0]).join('').toUpperCase();
+}
+
 function ChannelList({ channels, activeId, onSelect }) {
+  const [search, setSearch] = useState('');
+  const term = search.trim().toLowerCase();
+  const filtered = term
+    ? channels.filter((channel) => channel.name.toLowerCase().includes(term))
+    : channels;
   const groups = [
-    ['Channels', channels.filter((channel) => !channel.direct_user_id)],
-    ['Direct messages', channels.filter((channel) => channel.direct_user_id)],
+    ['Channels', filtered.filter((channel) => !channel.direct_user_id && !channel.course_code)],
+    ['Course chats', filtered.filter((channel) => channel.course_code)],
+    ['Direct messages', filtered.filter((channel) => channel.direct_user_id)],
   ];
   return (
     <aside className="channel-list" aria-label="Channel list">
+      <input
+        type="search"
+        className="channel-search"
+        aria-label="Search chats"
+        placeholder="Search chats..."
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+      />
       {groups.map(([title, list]) => list.length > 0 && (
         <div key={title}>
           <h2>{title}</h2>
@@ -23,13 +41,19 @@ function ChannelList({ channels, activeId, onSelect }) {
                   className={channel.id === activeId ? 'channel active' : 'channel'}
                   onClick={() => onSelect(channel.id)}
                 >
-                  {channel.direct_user_id ? channel.name : `# ${channel.name}`}
+                  <span className="avatar" aria-hidden="true">
+                    {channel.direct_user_id ? initials(channel.name) : '#'}
+                  </span>
+                  <span className="channel-name">
+                    {channel.direct_user_id ? channel.name : channel.name}
+                  </span>
                 </button>
               </li>
             ))}
           </ul>
         </div>
       ))}
+      {filtered.length === 0 && <p className="empty-list">No matching chats.</p>}
     </aside>
   );
 }
@@ -129,7 +153,13 @@ function MessageInput({ value, onChange, onSend, onImage, busy, inputRef }) {
         placeholder="Type a message..."
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        rows={2}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            onSend();
+          }
+        }}
+        rows={1}
       />
       <button type="button" className="image-button" onClick={onImage}>
         Image
@@ -156,6 +186,7 @@ function Chat({ me, onProfileChange, onLogout }) {
   const [image, setImage] = useState(null);
   const [showAdmin, setShowAdmin] = useState(false);
   const [showPanel, setShowPanel] = useState(true);
+  const [mobileView, setMobileView] = useState('chats');
   const [reportingId, setReportingId] = useState(null);
   const inputRef = useRef(null);
   const fileInputRef = useRef(null);
@@ -217,6 +248,7 @@ function Chat({ me, onProfileChange, onLogout }) {
   }, []);
 
   const selectChannel = (id) => {
+    setMobileView('chat');
     if (id === activeChannel) return;
     setActiveChannel(id);
     setMessages([]);
@@ -393,7 +425,7 @@ function Chat({ me, onProfileChange, onLogout }) {
         <button type="button" onClick={onLogout}>Sign out</button>
       </header>
       {showAdmin ? <AdminDashboard userName={userName} /> : (
-        <div className="chat-body">
+        <div className={`chat-body mobile-${mobileView}`}>
           <ChannelList
             channels={channels}
             activeId={activeChannel}
@@ -402,7 +434,12 @@ function Chat({ me, onProfileChange, onLogout }) {
           <main className="chat-main">
             {current && (
               <div className="chat-title">
-                <h2>{directUserId ? current.name : `# ${current.name}`}</h2>
+                <div className="chat-title-left">
+                  <button type="button" className="mobile-back" onClick={() => setMobileView('chats')} aria-label="Back to chats">
+                    Back
+                  </button>
+                  <h2>{directUserId ? current.name : `# ${current.name}`}</h2>
+                </div>
                 {directUserId && (
                   <button type="button" onClick={toggleBlock}>{isBlocked ? 'Unblock' : 'Block'}</button>
                 )}
@@ -451,9 +488,41 @@ function Chat({ me, onProfileChange, onLogout }) {
               inputRef={inputRef}
             />
           </main>
-          {showPanel && <ProfilesAndFriends me={me} onProfileChange={onProfileChange} onMessage={openDirectChat} />}
+          {(showPanel || mobileView === 'profile') && (
+            <ProfilesAndFriends
+              me={me}
+              onProfileChange={onProfileChange}
+              onMessage={openDirectChat}
+              onChannelsChange={() => api('/channels').then(setChannels).catch(() => {})}
+            />
+          )}
         </div>
       )}
+      <nav className="mobile-nav" aria-label="Mobile navigation">
+        <button
+          type="button"
+          className={!showAdmin && mobileView !== 'profile' ? 'active' : ''}
+          onClick={() => { setShowAdmin(false); setMobileView('chats'); }}
+        >
+          Chats
+        </button>
+        <button
+          type="button"
+          className={!showAdmin && mobileView === 'profile' ? 'active' : ''}
+          onClick={() => { setShowAdmin(false); setMobileView('profile'); }}
+        >
+          Profile &amp; Friends
+        </button>
+        {me.role === 'admin' && (
+          <button
+            type="button"
+            className={showAdmin ? 'active' : ''}
+            onClick={() => setShowAdmin(true)}
+          >
+            Admin
+          </button>
+        )}
+      </nav>
     </div>
   );
 }

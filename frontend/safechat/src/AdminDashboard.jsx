@@ -39,6 +39,8 @@ export default function AdminDashboard({ userName }) {
   const [policies, setPolicies] = useState([]);
   const [risk, setRisk] = useState([]);
   const [audit, setAudit] = useState([]);
+  const [accounts, setAccounts] = useState([]);
+  const [auditCheck, setAuditCheck] = useState(null);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
 
@@ -46,16 +48,18 @@ export default function AdminDashboard({ userName }) {
     const query = new URLSearchParams(Object.entries(activeFilters).filter(([, value]) => value));
     return Promise.all([
       api(`/admin/events?${query}`), api('/admin/reports'), api('/admin/policies'),
-      api('/admin/risk'), api('/admin/audit'),
+      api('/admin/risk'), api('/admin/audit'), api('/admin/audit/verify'), api('/admin/accounts'),
     ]);
   }
 
-  function show([flagged, reported, savedPolicies, riskRows, auditRows]) {
+  function show([flagged, reported, savedPolicies, riskRows, auditRows, integrity, accountRows]) {
     setEvents(flagged);
     setReports(reported);
     setPolicies(savedPolicies);
     setRisk(riskRows);
     setAudit(auditRows);
+    setAuditCheck(integrity);
+    setAccounts(accountRows);
   }
 
   useEffect(() => {
@@ -89,6 +93,43 @@ export default function AdminDashboard({ userName }) {
       <h2>Admin dashboard</h2>
       {error && <p role="alert">{error}</p>}
       {busy && <p role="status">Loading...</p>}
+
+      <section>
+        <h3>Account approvals</h3>
+        {accounts.length === 0 ? <p>No accounts.</p> : (
+          <table>
+            <thead>
+              <tr><th>Student ID</th><th>Name</th><th>Email</th><th>Status</th><th /></tr>
+            </thead>
+            <tbody>
+              {accounts.map((account) => (
+                <tr key={account.id}>
+                  <td>{account.student_id || '-'}</td>
+                  <td>{account.name}</td>
+                  <td>{account.email}</td>
+                  <td>{account.account_status}</td>
+                  <td>
+                    {account.role !== 'admin' && (
+                      <div className="person-actions">
+                        {account.account_status !== 'approved' && (
+                          <button type="button" disabled={busy} onClick={() => run(() => api(`/admin/accounts/${account.id}`, {
+                            method: 'PATCH', body: JSON.stringify({ status: 'approved' }),
+                          }))}>Approve</button>
+                        )}
+                        {account.account_status !== 'rejected' && (
+                          <button type="button" disabled={busy} onClick={() => run(() => api(`/admin/accounts/${account.id}`, {
+                            method: 'PATCH', body: JSON.stringify({ status: 'rejected' }),
+                          }))}>Reject</button>
+                        )}
+                      </div>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
 
       <section>
         <h3>Flagged events</h3>
@@ -206,6 +247,13 @@ export default function AdminDashboard({ userName }) {
 
       <section>
         <h3>Audit log</h3>
+        {auditCheck && (
+          <p className={auditCheck.valid ? 'audit-ok' : 'audit-fail'} role="status">
+            {auditCheck.valid
+              ? `Log integrity verified (${auditCheck.checked} hash-chained entries).`
+              : `Log integrity check failed at entry #${auditCheck.broken_at_id}.`}
+          </p>
+        )}
         {audit.length === 0 ? <p>No admin actions yet.</p> : (
           <table>
             <thead>
