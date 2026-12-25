@@ -1,6 +1,14 @@
 .env
 __pycache__/
+.pytest_cache/
 backend/.venv/
 backend/safechat/uploads/
 postgres/
+*.dump
 ml/data/
+ml/latency_raw.csv
+pentest/uploads/
+testing/.tmp/
+testing/.tools/
+testing/android/
+testing/android_before_*/

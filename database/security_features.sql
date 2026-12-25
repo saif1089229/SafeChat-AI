@@ -7,17 +7,17 @@ ALTER SEQUENCE safechat_user_id_seq OWNED BY "Users".id;
 SELECT setval('safechat_user_id_seq', COALESCE(MAX(id), 0) + 1, false)
 FROM "Users";
 
--- Optional TOTP two-factor authentication per user.
+-- Two-factor authentication (2FA).
 ALTER TABLE "Users" ADD COLUMN IF NOT EXISTS totp_secret TEXT;
 ALTER TABLE "Users" ADD COLUMN IF NOT EXISTS totp_enabled BOOLEAN NOT NULL DEFAULT FALSE;
 
--- Policies for local password-sharing detection and our trained offensive language model.
+-- Policies for shared passwords and for our offensive language model.
 INSERT INTO "Policies" (name, warn_threshold, block_threshold) VALUES
     ('password sharing', 0.5, NULL),
     ('offensive language', 0.5, 0.85)
 ON CONFLICT (name) DO NOTHING;
 
--- Tamper-evident, append-only audit log.
+-- The audit log can only be added to. Rows cannot be changed or deleted.
 ALTER TABLE "AuditLog" ADD COLUMN IF NOT EXISTS prev_hash TEXT;
 ALTER TABLE "AuditLog" ADD COLUMN IF NOT EXISTS entry_hash TEXT;
 
@@ -34,6 +34,3 @@ BEFORE UPDATE OR DELETE ON "AuditLog"
 FOR EACH ROW EXECUTE FUNCTION prevent_audit_log_modification();
 
 COMMIT;
-
-SELECT id, name, email, role, totp_enabled FROM "Users" ORDER BY id;
-SELECT * FROM "Policies" WHERE name = 'password sharing';

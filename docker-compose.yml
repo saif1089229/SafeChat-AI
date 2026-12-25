@@ -7,13 +7,16 @@ services:
     volumes:
       - db-data:/var/lib/postgresql/data
       # A new database runs these files once, in this order.
-      - ./database/schema.sql:/docker-entrypoint-initdb.d/1_schema.sql:ro
-      - ./database/seed.sql:/docker-entrypoint-initdb.d/2_seed.sql:ro
-      - ./database/profiles_friends.sql:/docker-entrypoint-initdb.d/3_profiles_friends.sql:ro
-      - ./database/direct_messages_moderation.sql:/docker-entrypoint-initdb.d/4_direct_messages_moderation.sql:ro
-      - ./database/images_reports_admin.sql:/docker-entrypoint-initdb.d/5_images_reports_admin.sql:ro
-      - ./database/security_features.sql:/docker-entrypoint-initdb.d/6_security_features.sql:ro
-      - ./database/university_features.sql:/docker-entrypoint-initdb.d/7_university_features.sql:ro
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      - ./database/seed.sql:/docker-entrypoint-initdb.d/02_seed.sql:ro
+      - ./database/profiles_friends.sql:/docker-entrypoint-initdb.d/03_profiles_friends.sql:ro
+      - ./database/direct_messages_moderation.sql:/docker-entrypoint-initdb.d/04_direct_messages_moderation.sql:ro
+      - ./database/images_reports_admin.sql:/docker-entrypoint-initdb.d/05_images_reports_admin.sql:ro
+      - ./database/security_features.sql:/docker-entrypoint-initdb.d/06_security_features.sql:ro
+      - ./database/university_features.sql:/docker-entrypoint-initdb.d/07_university_features.sql:ro
+      - ./database/messaging_polish.sql:/docker-entrypoint-initdb.d/08_messaging_polish.sql:ro
+      - ./database/member_accounts.sql:/docker-entrypoint-initdb.d/09_member_accounts.sql:ro
+      - ./database/security_corrections.sql:/docker-entrypoint-initdb.d/10_security_corrections.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d safechat_ai"]
       interval: 5s
@@ -26,7 +29,7 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       SAFE_BROWSING_API_KEY: ${SAFE_BROWSING_API_KEY:-}
       OPENAI_REWRITE_MODEL: ${OPENAI_REWRITE_MODEL:-gpt-4o-mini}
-      MESSAGE_ENCRYPTION_KEY: ${MESSAGE_ENCRYPTION_KEY:-}
+      MESSAGE_ENCRYPTION_KEY: ${MESSAGE_ENCRYPTION_KEY:?Set MESSAGE_ENCRYPTION_KEY in .env}
       ALLOWED_EMAIL_DOMAINS: ${ALLOWED_EMAIL_DOMAINS:-students.adu.ac.ae}
       UPLOAD_DIR: /app/uploads
     volumes:

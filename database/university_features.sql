@@ -1,6 +1,6 @@
 BEGIN;
 
--- Student ID verification and admin approval for new accounts.
+-- Student ID and approval status of an account.
 ALTER TABLE "Users" ADD COLUMN IF NOT EXISTS student_id TEXT UNIQUE;
 ALTER TABLE "Users" ADD COLUMN IF NOT EXISTS account_status TEXT NOT NULL DEFAULT 'approved';
 ALTER TABLE "Users" DROP CONSTRAINT IF EXISTS user_account_status_check;
@@ -11,7 +11,7 @@ UPDATE "Users" SET student_id = '1089229', account_status = 'approved' WHERE id 
 UPDATE "Users" SET student_id = '1075919', account_status = 'approved' WHERE id = 2 AND student_id IS NULL;
 UPDATE "Users" SET student_id = '1082602', account_status = 'approved' WHERE id = 3 AND student_id IS NULL;
 
--- University courses, each automatically linked to its own group chat channel.
+-- Each course has its own chat channel.
 CREATE TABLE IF NOT EXISTS "Courses" (
     id SERIAL PRIMARY KEY,
     code TEXT UNIQUE NOT NULL,
@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS "CourseEnrollments" (
     PRIMARY KEY (user_id, course_id)
 );
 
--- Seed sample ADU courses and create their group chat channels idempotently.
+-- Four sample courses with their channels.
 DO $$
 DECLARE
     rec RECORD;
@@ -47,7 +47,7 @@ BEGIN
         END IF;
     END LOOP;
 
-    -- Enroll the seeded Capstone B team members in CSC499 automatically.
+    -- The team members join CSC499.
     SELECT id INTO c_id FROM "Courses" WHERE code = 'CSC499';
     IF c_id IS NOT NULL THEN
         INSERT INTO "CourseEnrollments" (user_id, course_id)
@@ -57,6 +57,3 @@ BEGIN
 END $$;
 
 COMMIT;
-
-SELECT id, name, student_id, role, account_status FROM "Users" ORDER BY id;
-SELECT c.id, c.code, c.title, c.channel_id FROM "Courses" AS c ORDER BY c.id;

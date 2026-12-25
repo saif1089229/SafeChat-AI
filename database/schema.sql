@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS "Messages" (
     text TEXT NOT NULL
 );
 
--- Update the existing foundation table without deleting its messages.
+-- Older databases get the new columns and keep their messages.
 ALTER TABLE "Messages"
     ADD COLUMN IF NOT EXISTS channel_id INTEGER REFERENCES "Channels"(id);
 ALTER TABLE "Messages" ALTER COLUMN user_id SET NOT NULL;

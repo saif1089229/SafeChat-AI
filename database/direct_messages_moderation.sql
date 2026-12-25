@@ -82,26 +82,3 @@ ALTER TABLE "ModerationEvents" ADD CONSTRAINT moderation_values_check CHECK (
 );
 
 COMMIT;
-
-SELECT * FROM "Policies" ORDER BY id;
-
--- After opening a direct chat and sending a message in it.
-SELECT d.channel_id, a.name AS user_one, b.name AS user_two, m.text, m.created_at
-FROM "DirectChats" AS d
-JOIN "Users" AS a ON a.id = d.user_one_id
-JOIN "Users" AS b ON b.id = d.user_two_id
-LEFT JOIN "Messages" AS m ON m.channel_id = d.channel_id
-ORDER BY d.channel_id, m.id;
-
--- After a message is warned or blocked.
-SELECT e.id, u.name AS sender, c.name AS channel, e.content_type, e.category,
-       e.score, e.decision, e.message_id, e.created_at, e.review_status
-FROM "ModerationEvents" AS e
-JOIN "Users" AS u ON u.id = e.user_id
-JOIN "Channels" AS c ON c.id = e.channel_id
-ORDER BY e.id;
-
-SELECT blocker.name AS blocker, blocked.name AS blocked
-FROM "Blocks"
-JOIN "Users" AS blocker ON blocker.id = "Blocks".blocker_id
-JOIN "Users" AS blocked ON blocked.id = "Blocks".blocked_id;
