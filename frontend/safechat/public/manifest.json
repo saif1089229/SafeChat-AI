@@ -3,8 +3,8 @@
   "short_name": "SafeChat",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#4f46e5",
+  "background_color": "#fbfbfa",
+  "theme_color": "#006b4f",
   "icons": [
     {
       "src": "/favicon.svg",

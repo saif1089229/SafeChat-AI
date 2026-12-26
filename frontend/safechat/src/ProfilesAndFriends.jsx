@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from './api';
 
-export default function ProfilesAndFriends({ me, onProfileChange, onMessage, onChannelsChange }) {
+export default function ProfilesAndFriends({ me, onProfileChange, onMessage, onChannelsChange, onLogoutAll }) {
   const [name, setName] = useState(me.name);
   const [bio, setBio] = useState(me.bio);
   const [users, setUsers] = useState([]);
@@ -11,11 +11,17 @@ export default function ProfilesAndFriends({ me, onProfileChange, onMessage, onC
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+
   const [totpSetup, setTotpSetup] = useState(null);
   const [totpCode, setTotpCode] = useState('');
   const [disableOpen, setDisableOpen] = useState(false);
   const [disablePassword, setDisablePassword] = useState('');
   const [disableCode, setDisableCode] = useState('');
+
+  const [pwOpen, setPwOpen] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
 
   async function refresh() {
     const [people, accepted, pending, courseList] = await Promise.all([
@@ -65,6 +71,25 @@ export default function ProfilesAndFriends({ me, onProfileChange, onMessage, onC
       onProfileChange(updated);
       setName(updated.name);
       setNotice('Profile saved.');
+    });
+  }
+
+  async function changePassword(event) {
+    event.preventDefault();
+    if (newPassword !== confirmNewPassword) {
+      setError('New passwords do not match.');
+      return;
+    }
+    await run(async () => {
+      await api('/me/password', {
+        method: 'POST',
+        body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+      });
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmNewPassword('');
+      setPwOpen(false);
+      setNotice('Password updated. Other sessions have been signed out.');
     });
   }
 
@@ -122,6 +147,9 @@ export default function ProfilesAndFriends({ me, onProfileChange, onMessage, onC
 
   const incoming = requests.filter((request) => request.recipient_id === me.id);
   const userName = (id) => users.find((user) => user.id === id)?.name || `User ${id}`;
+  const qrDataUri = totpSetup?.qr_svg
+    ? `data:image/svg+xml;utf8,${encodeURIComponent(totpSetup.qr_svg)}`
+    : null;
 
   return (
     <aside className="profiles-panel" aria-label="Profiles and friends">
@@ -133,40 +161,53 @@ export default function ProfilesAndFriends({ me, onProfileChange, onMessage, onC
             <input value={name} onChange={(event) => setName(event.target.value)} required maxLength={100} />
           </label>
           <label>Bio (optional)
-            <textarea value={bio} onChange={(event) => setBio(event.target.value)} maxLength={300} rows={3} />
+            <textarea value={bio} onChange={(event) => setBio(event.target.value)} maxLength={300} rows={2} />
           </label>
           <button className="primary-btn" disabled={busy || !name.trim()}>Save profile</button>
         </form>
       </section>
+
       {notice && <p className="panel-notice" role="status">{notice}</p>}
       {error && <p className="panel-error" role="alert">{error}</p>}
       {busy && <p className="muted-meta" role="status">Loading...</p>}
 
       <section className="panel-card">
-        <h2>Two-factor authentication</h2>
+        <h2>Account security</h2>
+
+        <div className="security-row">
+          <span>Two-factor (2FA)</span>
+          <span className={me.totp_enabled ? 'pill pill-ok' : 'pill'}>
+            {me.totp_enabled ? 'Enabled' : 'Off'}
+          </span>
+        </div>
+
         {me.totp_enabled ? (
-          <>
-            <p>Status: <span className="pill pill-ok">Enabled</span></p>
-            {!disableOpen ? (
-              <button type="button" disabled={busy} onClick={() => setDisableOpen(true)}>Disable 2FA</button>
-            ) : (
-              <form onSubmit={disable2fa}>
-                <label>Current password
-                  <input type="password" value={disablePassword} onChange={(e) => setDisablePassword(e.target.value)} required />
-                </label>
-                <label>Authenticator code
-                  <input type="text" inputMode="numeric" value={disableCode} onChange={(e) => setDisableCode(e.target.value)} required maxLength={12} />
-                </label>
-                <div className="person-actions">
-                  <button className="primary-btn" disabled={busy}>Confirm disable</button>
-                  <button type="button" onClick={() => setDisableOpen(false)}>Cancel</button>
-                </div>
-              </form>
-            )}
-          </>
+          me.role === 'admin' ? (
+            <p className="muted-meta">Required for admin accounts.</p>
+          ) : !disableOpen ? (
+            <button type="button" disabled={busy} onClick={() => setDisableOpen(true)}>Disable 2FA</button>
+          ) : (
+            <form onSubmit={disable2fa} className="sub-form">
+              <label>Current password
+                <input type="password" value={disablePassword} onChange={(e) => setDisablePassword(e.target.value)} required />
+              </label>
+              <label>Authenticator code
+                <input type="text" inputMode="numeric" value={disableCode} onChange={(e) => setDisableCode(e.target.value)} required maxLength={12} />
+              </label>
+              <div className="person-actions">
+                <button className="primary-btn" disabled={busy}>Confirm disable</button>
+                <button type="button" onClick={() => setDisableOpen(false)}>Cancel</button>
+              </div>
+            </form>
+          )
         ) : totpSetup ? (
-          <form onSubmit={enable2fa}>
-            <p className="muted-meta">Add this key to Google Authenticator or Authy:</p>
+          <form onSubmit={enable2fa} className="sub-form">
+            <p className="muted-meta">Scan with Google Authenticator or Authy, or enter the key manually:</p>
+            {qrDataUri && (
+              <div className="qr-box">
+                <img src={qrDataUri} alt="2FA QR code" />
+              </div>
+            )}
             <code className="secret-code">{totpSetup.secret}</code>
             <label>Enter 6-digit code
               <input type="text" inputMode="numeric" value={totpCode} onChange={(e) => setTotpCode(e.target.value)} required maxLength={12} />
@@ -177,10 +218,34 @@ export default function ProfilesAndFriends({ me, onProfileChange, onMessage, onC
             </div>
           </form>
         ) : (
-          <>
-            <p>Status: <span className="pill">Off</span></p>
-            <button type="button" disabled={busy} onClick={start2fa}>Set up 2FA</button>
-          </>
+          <button type="button" disabled={busy} onClick={start2fa}>Set up 2FA</button>
+        )}
+
+        <hr className="soft-rule" />
+
+        {!pwOpen ? (
+          <div className="person-actions">
+            <button type="button" disabled={busy} onClick={() => setPwOpen(true)}>Change password</button>
+            {onLogoutAll && (
+              <button type="button" disabled={busy} onClick={onLogoutAll}>Sign out all devices</button>
+            )}
+          </div>
+        ) : (
+          <form onSubmit={changePassword} className="sub-form">
+            <label>Current password
+              <input type="password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} required />
+            </label>
+            <label>New password (12+ chars)
+              <input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required />
+            </label>
+            <label>Confirm new password
+              <input type="password" value={confirmNewPassword} onChange={(e) => setConfirmNewPassword(e.target.value)} required />
+            </label>
+            <div className="person-actions">
+              <button className="primary-btn" disabled={busy}>Update password</button>
+              <button type="button" onClick={() => setPwOpen(false)}>Cancel</button>
+            </div>
+          </form>
         )}
       </section>
 

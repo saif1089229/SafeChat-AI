@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { api } from './api';
+import { api, getApiUrl, setApiUrl } from './api';
 
 export default function Login({ onLogin }) {
   const [mode, setMode] = useState('login');
@@ -13,6 +13,8 @@ export default function Login({ onLogin }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [showServer, setShowServer] = useState(false);
+  const [serverInput, setServerInput] = useState(getApiUrl());
 
   function switchMode(next) {
     setMode(next);
@@ -22,6 +24,14 @@ export default function Login({ onLogin }) {
     setTotpCode('');
     setPassword('');
     setConfirmPassword('');
+  }
+
+  function saveServer() {
+    const active = setApiUrl(serverInput);
+    setServerInput(active);
+    setShowServer(false);
+    setError('');
+    setNotice(`Server set to ${active}`);
   }
 
   async function submit(event) {
@@ -84,6 +94,7 @@ export default function Login({ onLogin }) {
         <p className="login-subtitle">University communication with real-time safety checks.</p>
       </div>
       <form onSubmit={submit}>
+        <div className="uae-accent-line" aria-hidden="true" />
         <div className="auth-tabs" role="tablist">
           <button
             type="button"
@@ -129,6 +140,7 @@ export default function Login({ onLogin }) {
           <input
             type="email"
             autoComplete="username"
+            placeholder="1089229@students.adu.ac.ae"
             value={email}
             onChange={(event) => setEmail(event.target.value)}
             required
@@ -177,13 +189,33 @@ export default function Login({ onLogin }) {
           </label>
         )}
 
-        {notice && <p role="status">{notice}</p>}
-        {error && <p role="alert">{error}</p>}
-        <button disabled={busy}>
+        {notice && <p className="panel-notice" role="status">{notice}</p>}
+        {error && <p className="panel-error" role="alert">{error}</p>}
+
+        <button type="submit" className="primary-btn full-btn" disabled={busy}>
           {busy
             ? (mode === 'login' ? 'Signing in...' : 'Creating account...')
             : (mode === 'login' ? 'Sign in' : 'Create account')}
         </button>
+
+        <div className="server-config">
+          <button type="button" className="link-btn" onClick={() => setShowServer((open) => !open)}>
+            {showServer ? 'Hide server settings' : 'Server settings'}
+          </button>
+          {showServer && (
+            <div className="server-box">
+              <label>Backend API URL
+                <input
+                  type="url"
+                  value={serverInput}
+                  onChange={(e) => setServerInput(e.target.value)}
+                  placeholder="http://127.0.0.1:8014"
+                />
+              </label>
+              <button type="button" onClick={saveServer}>Save URL</button>
+            </div>
+          )}
+        </div>
       </form>
     </main>
   );
