@@ -10,6 +10,9 @@ MEMBERS = [
     '1089229@students.adu.ac.ae',
     '1075919@students.adu.ac.ae',
     '1082602@students.adu.ac.ae',
+    'saif.admin@students.adu.ac.ae',
+    'rashed.admin@students.adu.ac.ae',
+    'sultan.admin@students.adu.ac.ae',
 ]
 
 
@@ -17,7 +20,7 @@ def main():
     with Session(engine) as session:
         users = [session.exec(select(User).where(User.email == email)).first() for email in MEMBERS]
         if any(user is None for user in users):
-            raise SystemExit('Run database/profiles_friends.sql before setting passwords.')
+            raise SystemExit('Run the files in database/ first.')
         for user in users:
             print(f'Account: {user.name} ({user.email})')
             if user.password_hash:

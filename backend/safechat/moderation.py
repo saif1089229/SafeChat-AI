@@ -10,6 +10,8 @@ import joblib
 from sqlalchemy import Column, DateTime
 from sqlmodel import Field, SQLModel
 
+from security import redact_passwords
+
 URL_PATTERN = re.compile(r'(?:https?://|www\.)\S+', re.IGNORECASE)
 MENTION_PATTERN = re.compile(r'@\w+')
 SPACE_PATTERN = re.compile(r'\s+')
@@ -17,9 +19,10 @@ ARABIC_CHAR_PATTERN = re.compile(r'[\u0600-\u06FF]')
 ARABIC_DIACRITICS_PATTERN = re.compile(r'[\u064B-\u065F\u0670\u0640]')
 REPEAT_CHAR_PATTERN = re.compile(r'(.)\1{2,}')
 ARABIC_WARN_TERMS = (
-    'غبي', 'احمق', 'تافه', 'فاشل', 'حمار', 'كلب', 'حيوان', 'زباله',
-    'حقير', 'قذر', 'منحط', 'سافل', 'اخرس', 'انقلع', 'تبا لك', 'يا غبي',
+    'غبي', 'احمق', 'تافه', 'حقير', 'منحط', 'سافل', 'اخرس', 'انقلع', 'تبا لك',
 )
+# Everyday words (dog, animal, donkey, failed, dirty, rubbish) are insults only when aimed at a person.
+ARABIC_ADDRESSED_INSULT = re.compile(r'\b(?:يا|انت|انتي|انتم|انك)\s+(?:ال)?(?:كلب|حيوان|حمار|فاشل|قذر|زباله)')
 ARABIC_BLOCK_TERMS = (
     'ساقتلك', 'بقتلك', 'اقتلك', 'اذبحك', 'انتحر', 'اقتل نفسك',
     'يلعن', 'ابن الكلب', 'ابن الحمار', 'كس امك',
@@ -31,12 +34,12 @@ _offensive_model = _UNLOADED
 PASSWORD_PATTERNS = [
     re.compile(
         r'(?:^|\b)(?:my\s+|the\s+|your\s+|account\s+|wifi\s+|portal\s+|blackboard\s+|adu\s+)?'
-        r'(?:password|passwd|passcode|pwd|pin|login\s*code)\s*(?:is|=|:|->|-)\s*\S{3,}',
+        r'(?:password|passwd|passcode|pwd|pin|login\s*code)\s*(?:is|=|:|->|-)\s*(?!\[REDACTED)\S{3,}',
         re.IGNORECASE,
     ),
-    re.compile(r'(?:^|\b)(?:pass|pw)\s*(?:=|:)\s*\S{4,}', re.IGNORECASE),
+    re.compile(r'(?:^|\b)(?:pass|pw)\s*(?:=|:)\s*(?!\[REDACTED)\S{4,}', re.IGNORECASE),
     re.compile(
-        r'(?:email|user(?:name)?|login)\s*[:=]\s*\S+.*?(?:pass(?:word)?|pwd|pw)\s*[:=]\s*\S+',
+        r'(?:email|user(?:name)?|login)\s*[:=]\s*\S+.*?(?:pass(?:word)?|pwd|pw)\s*[:=]\s*(?!\[REDACTED)\S+',
         re.IGNORECASE | re.DOTALL,
     ),
     re.compile(r'\b(?:sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{30,})\b'),
@@ -80,10 +83,18 @@ class ModerationEvent(SQLModel, table=True):
     review_status: str = 'open'
 
 
+def service_key(name):
+    """Return the key of an outside service. A missing or empty key raises KeyError, so nothing is sent."""
+    key = os.getenv(name, '').strip()
+    if not key:
+        raise KeyError(name)
+    return key
+
+
 def openai_scores(content):
     response = httpx.post(
         'https://api.openai.com/v1/moderations',
-        headers={'Authorization': f'Bearer {os.environ["OPENAI_API_KEY"]}'},
+        headers={'Authorization': f'Bearer {service_key("OPENAI_API_KEY")}'},
         json={'model': 'omni-moderation-latest', 'input': content},
         timeout=10,
     )
@@ -106,7 +117,7 @@ def has_unsafe_link(text):
         return False
     response = httpx.post(
         'https://safebrowsing.googleapis.com/v4/threatMatches:find',
-        params={'key': os.environ['SAFE_BROWSING_API_KEY']},
+        params={'key': service_key('SAFE_BROWSING_API_KEY')},
         json={
             'client': {'clientId': 'safechat-ai', 'clientVersion': '1.0'},
             'threatInfo': {
@@ -131,7 +142,7 @@ def _load_offensive_model():
 
 
 def local_offensive_score(text):
-    """Score offensive language in [0, 1] using our OffensEval 2019 model."""
+    """Score offensive English text from 0 to 1 with our own model."""
     model = _load_offensive_model()
     if model is None:
         return None
@@ -154,13 +165,13 @@ def normalize_arabic(text):
 
 
 def arabic_offensive_score(text):
-    """Local Arabic offensive/threat scorer for multilingual moderation."""
+    """Score offensive Arabic text with a word list."""
     if not ARABIC_CHAR_PATTERN.search(text or ''):
         return 0.0
     normalized = normalize_arabic(text)
     if any(term in normalized for term in ARABIC_BLOCK_TERMS):
         return 0.95
-    if any(term in normalized for term in ARABIC_WARN_TERMS):
+    if any(term in normalized for term in ARABIC_WARN_TERMS) or ARABIC_ADDRESSED_INSULT.search(normalized):
         return 0.65
     return 0.0
 
@@ -172,7 +183,7 @@ def password_sharing_score(text):
 def check_text(text, policies):
     """Return (decision, category, score). decision is allow, warn, block or unchecked."""
     scores = {}
-    unchecked = False
+    unchecked = None
     pw_score = password_sharing_score(text)
     if pw_score > 0:
         scores['password sharing'] = pw_score
@@ -184,24 +195,27 @@ def check_text(text, policies):
         scores.update(text_scores(text))
     except (KeyError, httpx.HTTPError):
         if local_score is None and ar_score == 0:
-            unchecked = True
+            unchecked = 'message'
     try:
         if has_unsafe_link(text):
             scores['unsafe link'] = 1.0
     except (KeyError, httpx.HTTPError):
-        unchecked = True
+        unchecked = 'link'
     return decide(scores, unchecked, policies)
 
 
 def check_image(data, content_type, policies):
     try:
-        return decide(image_scores(data, content_type), False, policies)
+        return decide(image_scores(data, content_type), None, policies)
     except (KeyError, httpx.HTTPError):
-        return decide({}, True, policies)
+        return decide({}, 'image', policies)
 
 
 def decide(scores, unchecked, policies):
-    """Compare scores with each policy. A block beats a warning, then the highest score wins."""
+    """Compare scores with each policy. A block beats a warning, then the highest score wins.
+
+    unchecked names the part that no service could check, or is None.
+    """
     flagged = []
     for policy in policies:
         score = scores.get(policy.name, 0)
@@ -211,21 +225,26 @@ def decide(scores, unchecked, policies):
     if flagged:
         blocked, score, category = max(flagged)
         return ('block' if blocked else 'warn'), category, score
-    return ('unchecked' if unchecked else 'allow'), None, None
+    return ('unchecked', unchecked, None) if unchecked else ('allow', None, None)
 
 
 def rewrite(text):
-    response = httpx.post(
-        'https://api.openai.com/v1/chat/completions',
-        headers={'Authorization': f'Bearer {os.environ["OPENAI_API_KEY"]}'},
-        json={
-            'model': os.getenv('OPENAI_REWRITE_MODEL', 'gpt-4o-mini'),
-            'messages': [
-                {'role': 'system', 'content': REWRITE_PROMPT},
-                {'role': 'user', 'content': text},
-            ],
-        },
-        timeout=10,
-    )
-    response.raise_for_status()
-    return response.json()['choices'][0]['message']['content'].strip()
+    try:
+        response = httpx.post(
+            'https://api.openai.com/v1/chat/completions',
+            headers={'Authorization': f'Bearer {service_key("OPENAI_API_KEY")}'},
+            json={
+                'model': os.getenv('OPENAI_REWRITE_MODEL', 'gpt-4o-mini'),
+                'messages': [
+                    {'role': 'system', 'content': REWRITE_PROMPT},
+                    {'role': 'user', 'content': text},
+                ],
+            },
+            timeout=10,
+        )
+        response.raise_for_status()
+        return response.json()['choices'][0]['message']['content'].strip()
+    except (KeyError, httpx.HTTPError):
+        if password_sharing_score(text) > 0:
+            return redact_passwords(text)
+        raise

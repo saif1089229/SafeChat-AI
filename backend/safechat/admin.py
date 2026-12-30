@@ -3,16 +3,18 @@ from datetime import date, datetime, time, timedelta, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import Column, DateTime
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from sqlalchemy import Column, DateTime, delete
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, SQLModel, select
 from sqlmodel import Field as SQLField
 
-from accounts import Message, User
+from accounts import LoginSession, Message, User, get_message_text
 from database import get_session
+from direct_messages import Channel, Course, CourseEnrollment, CourseResponse
 from moderation import ModerationEvent, Policy
 from profiles import current_user
-from security import compute_audit_hash, decrypt_text
+from security import compute_audit_hash
 
 router = APIRouter(prefix='/admin')
 
@@ -61,6 +63,27 @@ class AccountView(BaseModel):
     student_id: str | None
     role: str
     account_status: str
+
+
+class CourseCreateInput(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    code: str = Field(min_length=3, max_length=16)
+    title: str = Field(min_length=2, max_length=100)
+
+    @field_validator('code')
+    @classmethod
+    def clean_code(cls, value):
+        cleaned = value.strip().upper().replace(' ', '')
+        if not cleaned.isalnum():
+            raise ValueError('Course code must use letters and numbers only (e.g., CSC412).')
+        return cleaned
+
+    @field_validator('title')
+    @classmethod
+    def clean_title(cls, value):
+        if not value.strip():
+            raise ValueError('Course title cannot be blank.')
+        return value.strip()
 
 
 class PolicyUpdate(BaseModel):
@@ -148,8 +171,8 @@ def get_reports(admin: User = Depends(require_admin), session: Session = Depends
     rows = session.exec(select(Report, Message).join(Message, Message.id == Report.message_id)
                         .order_by(Report.id.desc())).all()
     return [ReportView(**report.model_dump(), message_user_id=message.user_id,
-                       message_text=decrypt_text(message.text),
-                       image_path=message.image_path) for report, message in rows]
+                       message_text='[message deleted]' if message.deleted_at else get_message_text(message),
+                       image_path=None if message.deleted_at else message.image_path) for report, message in rows]
 
 
 @router.patch('/reports/{report_id}')
@@ -207,10 +230,35 @@ def update_account_status(user_id: int, data: AccountStatusUpdate, admin: User =
         raise HTTPException(status_code=400, detail='You cannot change your own approval status.')
     target.account_status = data.status
     session.add(target)
+    if data.status == 'rejected':
+        session.exec(delete(LoginSession).where(LoginSession.user_id == target.id))
     record(session, admin, 'account approval', f'User {target.id} ({target.student_id or target.email}) marked {data.status}')
     session.commit()
     session.refresh(target)
     return target
+
+
+@router.post('/courses', response_model=CourseResponse, status_code=201)
+def create_course(data: CourseCreateInput, admin: User = Depends(require_admin),
+                  session: Session = Depends(get_session)):
+    existing = session.exec(select(Course).where(Course.code == data.code)).first()
+    if existing is not None:
+        raise HTTPException(status_code=409, detail='A course with this code already exists.')
+    channel = Channel(name=f'{data.code} - {data.title}')
+    session.add(channel)
+    session.flush()
+    course = Course(code=data.code, title=data.title, channel_id=channel.id)
+    session.add(course)
+    session.flush()
+    session.add(CourseEnrollment(user_id=admin.id, course_id=course.id))
+    record(session, admin, 'create course', f'{course.code} - {course.title}')
+    try:
+        session.commit()
+    except IntegrityError:
+        session.rollback()
+        raise HTTPException(status_code=409, detail='A course with this code already exists.')
+    session.refresh(course)
+    return CourseResponse(id=course.id, code=course.code, title=course.title, channel_id=course.channel_id, enrolled=True)
 
 
 @router.get('/audit', response_model=list[AuditEntry])

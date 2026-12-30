@@ -1,10 +1,14 @@
+from collections import Counter
+from datetime import datetime
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import and_, or_
+from sqlalchemy import and_, func, or_
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Field, Session, SQLModel, select
 
-from accounts import FriendRequest, User
+from accounts import FriendRequest, Message, User, get_message_text
 from database import get_session
 from profiles import ProfileResponse, current_user
 
@@ -59,6 +63,10 @@ class ChannelResponse(BaseModel):
     name: str
     direct_user_id: int | None = None
     course_code: str | None = None
+    last_message: str | None = None
+    last_message_at: datetime | None = None
+    last_message_id: int | None = None
+    member_count: int | None = None
 
 
 class CourseResponse(BaseModel):
@@ -81,7 +89,7 @@ def is_blocked(user_id, other_id, session):
 
 
 def check_channel(channel_id, user, session, sending=False):
-    """Stop users from reading or sending in a direct chat or unenrolled course chat."""
+    """Only members of a direct chat or a course can read and send there."""
     if session.get(Channel, channel_id) is None:
         raise HTTPException(status_code=404, detail='Channel not found.')
     course = session.exec(select(Course).where(Course.channel_id == channel_id)).first()
@@ -103,6 +111,17 @@ def direct_channel(chat, user_id, session):
     return ChannelResponse(id=chat.channel_id, name=other.name, direct_user_id=other.id)
 
 
+def _preview_text(message: Message | None) -> str | None:
+    if message is None:
+        return None
+    if message.deleted_at is not None:
+        return 'This message was deleted'
+    if message.image_path and not message.text:
+        return '[Image]'
+    plain = get_message_text(message)
+    return plain if len(plain) <= 64 else plain[:61] + '...'
+
+
 @router.get('/channels', response_model=list[ChannelResponse])
 def get_channels(user: User = Depends(current_user), session: Session = Depends(get_session)):
     public = session.exec(select(Channel).where(
@@ -118,11 +137,34 @@ def get_channels(user: User = Depends(current_user), session: Session = Depends(
     chats = session.exec(select(DirectChat).where(
         or_(DirectChat.user_one_id == user.id, DirectChat.user_two_id == user.id),
     ).order_by(DirectChat.channel_id)).all()
-    return (
+
+    course_counts = Counter(session.exec(select(CourseEnrollment.course_id)).all())
+    items = (
         [ChannelResponse(id=channel.id, name=channel.name) for channel in public]
-        + [ChannelResponse(id=c.channel_id, name=f'{c.code} - {c.title}', course_code=c.code) for c in courses]
+        + [
+            ChannelResponse(
+                id=c.channel_id,
+                name=f'{c.code} - {c.title}',
+                course_code=c.code,
+                member_count=course_counts[c.id],
+            )
+            for c in courses
+        ]
         + [direct_channel(chat, user.id, session) for chat in chats]
     )
+
+    if items:
+        channel_ids = [item.id for item in items]
+        latest_ids = select(func.max(Message.id)).where(Message.channel_id.in_(channel_ids)).group_by(Message.channel_id)
+        latest = session.exec(select(Message).where(Message.id.in_(latest_ids))).all()
+        latest_by_channel = {message.channel_id: message for message in latest}
+        for item in items:
+            last = latest_by_channel.get(item.id)
+            if last is not None:
+                item.last_message = _preview_text(last)
+                item.last_message_at = last.created_at
+                item.last_message_id = last.id
+    return items
 
 
 @router.get('/courses', response_model=list[CourseResponse])
@@ -142,9 +184,9 @@ def enroll_course(course_id: int, user: User = Depends(current_user), session: S
     course = session.get(Course, course_id)
     if course is None:
         raise HTTPException(status_code=404, detail='Course not found.')
-    if session.get(CourseEnrollment, (user.id, course.id)) is None:
-        session.add(CourseEnrollment(user_id=user.id, course_id=course.id))
-        session.commit()
+    # Two requests at the same moment must not fail, so a second enrolment is simply ignored.
+    session.exec(insert(CourseEnrollment).values(user_id=user.id, course_id=course.id).on_conflict_do_nothing())
+    session.commit()
     return ChannelResponse(id=course.channel_id, name=f'{course.code} - {course.title}', course_code=course.code)
 
 

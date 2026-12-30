@@ -1,6 +1,7 @@
 import base64
 import hashlib
 import hmac
+import io
 import os
 import re
 import secrets
@@ -11,14 +12,18 @@ from collections import defaultdict, deque
 from datetime import datetime, timezone
 from urllib.parse import quote
 
+try:
+    import segno
+except ImportError:
+    segno = None
+
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi import HTTPException, Request
 
 EMAIL_PATTERN = re.compile(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
 STUDENT_ID_PATTERN = re.compile(r'^\d{7}$')
-ENC_PREFIX = 'enc:v1:'
-DEV_FALLBACK_KEY = 'safechat-local-dev-key-set-MESSAGE_ENCRYPTION_KEY-in-env'
+ENC_PREFIX = 'enc:v2:'
 
 
 def validate_student_id(student_id: str, email: str | None = None) -> str:
@@ -57,28 +62,53 @@ def validate_password(password: str) -> str:
     return password
 
 
+class DecryptionError(Exception):
+    """The stored value is not ours, was changed, or belongs to another row."""
+
+
+def parse_key(raw: str) -> bytes:
+    """Decode a random 256-bit key written as base64."""
+    try:
+        key = base64.b64decode(raw, validate=True)
+    except ValueError:
+        key = b''
+    if len(key) != 32:
+        raise RuntimeError('The encryption key must be 32 random bytes in base64. See README.md.')
+    return key
+
+
 def _encryption_key() -> bytes:
-    raw = os.getenv('MESSAGE_ENCRYPTION_KEY') or DEV_FALLBACK_KEY
-    return hashlib.sha256(raw.encode()).digest()
+    raw = os.getenv('MESSAGE_ENCRYPTION_KEY', '').strip()
+    if not raw:
+        raise RuntimeError('MESSAGE_ENCRYPTION_KEY is not set. The server cannot start without it.')
+    return parse_key(raw)
 
 
-def encrypt_text(plaintext: str) -> str:
+def check_encryption_key():
+    """Called once at startup so a missing or invalid key stops the server."""
+    _encryption_key()
+
+
+def encrypt_text(plaintext: str, context: str, key: bytes | None = None) -> str:
+    """Encrypt text. The context names the row it belongs to and is checked on decryption."""
     if not plaintext:
         return ''
     nonce = secrets.token_bytes(12)
-    ciphertext = AESGCM(_encryption_key()).encrypt(nonce, plaintext.encode('utf-8'), None)
+    ciphertext = AESGCM(key or _encryption_key()).encrypt(nonce, plaintext.encode('utf-8'), context.encode())
     return ENC_PREFIX + base64.b64encode(nonce + ciphertext).decode('ascii')
 
 
-def decrypt_text(stored: str) -> str:
-    if not stored or not stored.startswith(ENC_PREFIX):
-        return stored
+def decrypt_text(stored: str, context: str, key: bytes | None = None) -> str:
+    if not stored:
+        return ''
+    if not stored.startswith(ENC_PREFIX):
+        raise DecryptionError('Stored value is not in the enc:v2 format.')
     try:
-        blob = base64.b64decode(stored[len(ENC_PREFIX):])
+        blob = base64.b64decode(stored[len(ENC_PREFIX):], validate=True)
         nonce, ciphertext = blob[:12], blob[12:]
-        return AESGCM(_encryption_key()).decrypt(nonce, ciphertext, None).decode('utf-8')
+        return AESGCM(key or _encryption_key()).decrypt(nonce, ciphertext, context.encode()).decode('utf-8')
     except (ValueError, InvalidTag):
-        return '[encrypted message unavailable]'
+        raise DecryptionError('Stored value failed the authentication check.') from None
 
 
 def generate_totp_secret() -> str:
@@ -90,6 +120,32 @@ def totp_uri(secret: str, email: str, issuer: str = 'SafeChat AI') -> str:
     return f'otpauth://totp/{label}?secret={secret}&issuer={quote(issuer)}&digits=6&period=30'
 
 
+def totp_qr_svg(uri: str) -> str | None:
+    if segno is None:
+        return None
+    buf = io.BytesIO()
+    segno.make(uri, error='m').save(buf, kind='svg', xmldecl=False, scale=4, border=2, dark='#111827', light='#ffffff')
+    return buf.getvalue().decode('utf-8')
+
+
+def redact_passwords(text: str) -> str:
+    """Replace passwords, PINs and keys in a text. Works without an outside service."""
+    redacted = re.sub(
+        r'((?:password|passwd|passcode|pwd|pin|login\s*code|pass|pw)\s*(?:is|=|:|->|-)\s*)\S+',
+        r'\1[REDACTED]',
+        text,
+        flags=re.IGNORECASE,
+    )
+    redacted = re.sub(r'\b(?:sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{30,})\b', '[REDACTED_KEY]', redacted)
+    redacted = re.sub(
+        r'-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----.*?-----END (?:RSA |EC |OPENSSH )?PRIVATE KEY-----',
+        '[REDACTED_PRIVATE_KEY]',
+        redacted,
+        flags=re.DOTALL,
+    )
+    return re.sub(r'-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----', '[REDACTED_PRIVATE_KEY]', redacted)
+
+
 def _totp_at(secret: str, step: int) -> str:
     padded = secret + '=' * ((8 - len(secret) % 8) % 8)
     key = base64.b32decode(padded.upper())
@@ -99,15 +155,16 @@ def _totp_at(secret: str, step: int) -> str:
     return f'{code:06d}'
 
 
-def verify_totp(secret: str, code: str, window: int = 1) -> bool:
+def matching_totp_step(secret: str, code: str, window: int = 1) -> int | None:
+    """Return the time step that the code belongs to, or None if the code is wrong."""
     cleaned = re.sub(r'[\s-]+', '', code or '')
     if not cleaned.isdigit() or len(cleaned) != 6:
-        return False
+        return None
     current_step = int(time.time()) // 30
-    return any(
-        hmac.compare_digest(_totp_at(secret, current_step + delta), cleaned)
-        for delta in range(-window, window + 1)
-    )
+    for step in range(current_step - window, current_step + window + 1):
+        if hmac.compare_digest(_totp_at(secret, step), cleaned):
+            return step
+    return None
 
 
 def detect_image_type(data: bytes) -> str | None:
